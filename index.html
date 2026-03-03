@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Resume Analyzer</title>
+<style>
+  body { background:#121212; color:#e0e0e0; font-family: Arial, sans-serif; padding:20px;}
+  .container { max-width:700px; margin:auto; background:#1e1e1e; padding:30px; border-radius:12px;}
+  h1 { text-align:center; color:#00bcd4; }
+  input, textarea, button { width:100%; margin:10px 0; padding:12px; border-radius:8px; border:none; font-size:16px; }
+  button { background:#00bcd4; color:#121212; cursor:pointer; font-weight:bold; }
+  button:hover { background:#0097a7; }
+  #results { margin-top:20px; background:#2a2a2a; padding:15px; border-radius:8px; white-space:pre-wrap; max-height:400px; overflow-y:auto;}
+  .highlight { color:#ff5722; font-weight:bold; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h1>AI Resume Analyzer</h1>
+  <input type="file" id="resumeFile" accept=".pdf,.docx">
+  <textarea id="jobDesc" placeholder="Paste Job Description here..." rows="6"></textarea>
+  <button id="analyzeBtn">Analyze Resume</button>
+  <div id="results"></div>
+</div>
+
+<!-- Libraries -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.9.179/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.4.2/mammoth.browser.min.js"></script>
+
+<script>
+const analyzeBtn = document.getElementById('analyzeBtn');
+const results = document.getElementById('results');
+
+analyzeBtn.addEventListener('click', async () => {
+  const fileInput = document.getElementById('resumeFile');
+  const jobDesc = document.getElementById('jobDesc').value.trim();
+  results.textContent = "";
+
+  if (!fileInput.files[0] || !jobDesc) {
+    alert("Please select a resume and enter a job description.");
+    return;
+  }
+
+  const file = fileInput.files[0];
+  let resumeText = "";
+
+  try {
+    // Extract text from PDF or DOCX
+    if(file.name.endsWith(".pdf")) {
+      const arrayBuffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
+      for (let i=1;i<=pdf.numPages;i++){
+        const page = await pdf.getPage(i);
+        const textContent = await page.getTextContent();
+        resumeText += textContent.items.map(item => item.str).join(' ') + '\n';
+      }
+    } else if(file.name.endsWith(".docx")) {
+      const arrayBuffer = await file.arrayBuffer();
+      const result = await mammoth.extractRawText({arrayBuffer});
+      resumeText = result.value;
+    } else {
+      alert("Unsupported file type!");
+      return;
+    }
+
+    results.textContent = "Analyzing resume... Please wait.";
+
+    const prompt = `
+Analyze this resume: ${resumeText}
+based on this Job Description: ${jobDesc}.
+1. Suggest missing skills.
+2. Highlight weak points.
+3. Give an ATS compatibility score (0-100%).
+4. Suggest improvements to bullet points and overall resume.
+Format your answer clearly.
+`;
+
+    // Call backend
+    const response = await fetch("http://localhost:3000/analyze", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({prompt})
+    });
+
+    const data = await response.json();
+
+    if(data.choices && data.choices.length > 0){
+      results.innerText = data.choices[0].text;
+    } else if(data.error){
+      results.textContent = "Error: "+data.error.message;
+    } else {
+      results.textContent = "No response from AI.";
+    }
+
+  } catch(err){
+    console.error(err);
+    results.textContent = "Error: " + err;
+  }
+});
+</script>
+
+</body>
+</html>
